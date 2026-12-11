@@ -1,0 +1,135 @@
+from base_plugin import BasePlugin
+from android_utils import run_on_ui_thread, OnClickListener
+from client_utils import get_last_fragment, run_on_queue
+from android.graphics import Color
+from android.graphics.drawable import GradientDrawable
+from android.view import Gravity
+from android.widget import TextView, FrameLayout, LinearLayout, EditText, Button, ScrollView
+from org.telegram.messenger import AndroidUtilities
+from org.telegram.ui.ActionBar import AlertDialog
+import requests
+
+__id__ = "customer_ai_chat"
+__name__ = "Customer Plugin: AI Chat"
+__description__ = "Floating AI chat powered by OpenRouter"
+__author__ = "Customer"
+__version__ = "1.0.0"
+__icon__ = "exteraPlugins/1"
+__app_version__ = ">=12.5.1"
+__sdk_version__ = ">=1.4.6.5"
+__category__ = ["integrations", "tools"]
+
+API_URL = "https://openrouter.ai/api/v1/chat/completions"
+DEFAULT_MODEL = "openai/gpt-4o-mini"
+
+class CustomerAIChat(BasePlugin):
+    def on_plugin_load(self):
+        self.bubble = None
+        self.history = []
+        run_on_ui_thread(self.attach_bubble, 1000)
+
+    def create_settings(self):
+        from ui.settings import Header, Input, Text
+        return [
+            Header(text="Customer Plugin: AI Chat"),
+            Input(key="api_key", text="OpenRouter API Key", default="", hint="sk-or-v1-..."),
+            Input(key="model", text="Model", default=DEFAULT_MODEL, hint="openai/gpt-4o-mini"),
+            Text(text="Укажи свой API key OpenRouter. Не публикуй его.")
+        ]
+
+    def activity(self):
+        fragment = get_last_fragment()
+        return fragment.getParentActivity() if fragment else None
+
+    def attach_bubble(self):
+        activity = self.activity()
+        if activity is None or self.bubble is not None:
+            return
+        try:
+            self.parent = activity.getWindow().getDecorView()
+            view = TextView(activity)
+            view.setText("AI")
+            view.setTextColor(Color.WHITE)
+            view.setTextSize(16)
+            view.setGravity(Gravity.CENTER)
+            bg = GradientDrawable()
+            bg.setShape(GradientDrawable.OVAL)
+            bg.setColor(Color.rgb(98, 74, 220))
+            view.setBackground(bg)
+            view.setElevation(AndroidUtilities.dp(8))
+            view.setOnClickListener(OnClickListener(lambda v: self.open_chat()))
+            params = FrameLayout.LayoutParams(AndroidUtilities.dp(56), AndroidUtilities.dp(56), Gravity.BOTTOM | Gravity.RIGHT)
+            params.setMargins(0, 0, AndroidUtilities.dp(16), AndroidUtilities.dp(88))
+            self.parent.addView(view, params)
+            self.bubble = view
+        except Exception:
+            self.logger.exception("Could not attach AI bubble")
+
+    def on_plugin_unload(self):
+        try:
+            if self.bubble is not None and self.bubble.getParent() is not None:
+                self.bubble.getParent().removeView(self.bubble)
+        except Exception:
+            pass
+        self.bubble = None
+
+    def open_chat(self):
+        activity = self.activity()
+        if activity is None:
+            return
+        root = LinearLayout(activity)
+        root.setOrientation(LinearLayout.VERTICAL)
+        self.output = TextView(activity)
+        self.output.setTextColor(Color.WHITE)
+        self.output.setTextIsSelectable(True)
+        scroll = ScrollView(activity)
+        scroll.addView(self.output)
+        root.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1))
+        self.entry = EditText(activity)
+        self.entry.setHint("Сообщение для AI...")
+        root.addView(self.entry, LinearLayout.LayoutParams(-1, -2))
+        send = Button(activity)
+        send.setText("Отправить")
+        send.setOnClickListener(OnClickListener(lambda v: self.send_message()))
+        root.addView(send)
+        builder = AlertDialog.Builder(activity)
+        builder.setTitle("Customer Plugin: AI Chat")
+        builder.setView(root)
+        builder.setNegativeButton("Закрыть", None)
+        self.dialog = builder.create()
+        self.dialog.show()
+        self.render()
+
+    def render(self):
+        if hasattr(self, "output"):
+            self.output.setText("\n\n".join([("Вы: " if m["role"] == "user" else "AI: ") + m["content"] for m in self.history]) or "Привет! Напиши сообщение.")
+
+    def send_message(self):
+        message = str(self.entry.getText().toString()).strip()
+        key = str(self.get_setting("api_key", "") or "").strip()
+        if not message:
+            return
+        if not key:
+            self.history.append({"role":"assistant","content":"Добавь OpenRouter API Key в настройках плагина."})
+            self.render()
+            return
+        self.entry.setText("")
+        self.history.append({"role":"user","content":message})
+        self.history.append({"role":"assistant","content":"Думаю..."})
+        self.render()
+        messages = [{"role":"system","content":"Ты полезный ИИ-помощник. Отвечай на русском языке."}] + self.history[:-1]
+        model = str(self.get_setting("model", DEFAULT_MODEL) or DEFAULT_MODEL)
+        def worker():
+            try:
+                response = requests.post(API_URL, headers={"Authorization":"Bearer "+key,"Content-Type":"application/json","X-OpenRouter-Title":"Customer Plugin AI Chat"}, json={"model":model,"messages":messages,"max_tokens":1200}, timeout=60)
+                response.raise_for_status()
+                answer = response.json()["choices"][0]["message"]["content"]
+            except Exception as error:
+                answer = "Ошибка OpenRouter: " + str(error)
+            def finish():
+                if self.history and self.history[-1]["content"] == "Думаю...":
+                    self.history.pop()
+                self.history.append({"role":"assistant","content":str(answer)})
+                self.render()
+            run_on_ui_thread(finish)
+        run_on_queue(worker)
