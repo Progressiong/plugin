@@ -1,0 +1,27 @@
+{
+  "schema": 1,
+  "name": "Customer Plugins",
+  "description": "Официальный каталог плагинов Customer.",
+  "author": "Customer",
+  "homepage": "https://github.com/Progressiong/plugin",
+  "plugins": [
+    {
+      "id": "customer_ai_chat",
+      "name": "Customer Plugin: AI Chat",
+      "description": "Плавающий ИИ-чат внутри exteraGram с поддержкой OpenRouter.",
+      "author": "Customer",
+      "version": "1.0.0",
+      "icon": "exteraPlugins/1",
+      "app_version": ">=12.5.1",
+      "sdk_version": ">=1.4.6.5",
+      "category": [
+        "integrations",
+        "tools"
+      ],
+      "file": "plugins/customer_ai_chat.plugin",
+      "sha256": "37be6348d0ca201975dbe7f8394522f9dfe5a3dbdcadd020dc3c36b08d534ca4",
+      "size": 5990,
+      "updated_at": "2026-12-11T00:00:00Z"
+    }
+  ]
+}
